@@ -1,0 +1,8 @@
+streamlit>=1.40
+pandas
+numpy
+joblib
+scikit-learn
+openpyxl
+pypdf
+python-docx
