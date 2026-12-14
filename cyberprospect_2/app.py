@@ -3,6 +3,13 @@ from design_system import load_css
 from views import home, analyze, leads, market, models, workspace, seed_crm
 st.set_page_config(page_title='Hornetsecurity CyberProspect',layout='wide')
 load_css()
+pages=[st.Page(fn,title=title,default=i==0) for i,(fn,title) in enumerate(zip([home,analyze,leads,market,models,workspace],['Inicio','Analizar empresa','Explorar leads','Mercado','Cómo funciona','Mi espacio']))]
+st.session_state.pages=pages
+# Streamlit desplaza la navegación superior a la barra lateral en ventanas estrechas.
+current=st.navigation(pages,position='hidden')
+with st.container(horizontal=True, gap='xsmall', key='navigation'):
+    for page in pages:
+        st.page_link(page, width='content')
 st.session_state.setdefault('crm',{})
 st.session_state.setdefault('result',None)
 st.session_state.setdefault('step',1)
@@ -12,6 +19,4 @@ st.session_state.mode=mode
 if mode=='Demostración':
     seed_crm(); st.caption('MODO DEMOSTRACIÓN · Explora con empresas ficticias. No se consultan datos reales.')
 else: st.warning('MODO PREDICTIVO · No disponible hasta integrar los modelos. No se generan resultados ficticios aquí.')
-pages=[st.Page(fn,title=title,default=i==0) for i,(fn,title) in enumerate(zip([home,analyze,leads,market,models,workspace],['Inicio','Analizar empresa','Explorar leads','Mercado','Cómo funciona','Mi espacio']))]
-st.session_state.pages=pages
-st.navigation(pages,position='top').run()
+current.run()

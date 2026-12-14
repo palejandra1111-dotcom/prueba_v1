@@ -28,7 +28,7 @@ def seed_crm():
     st.session_state.crm_seeded=True
 
 def home():
-    heading('01 / ESPACIO COMERCIAL','Tu próxima oportunidad empieza aquí.','Descubre nuevos clientes y organiza tu actividad comercial.')
+    heading('01 / ESPACIO COMERCIAL','Panel comercial','Consulta tu cartera y prioriza las próximas conversaciones.')
     a,b=st.columns(2)
     if a.button('＋ Analizar empresa',type='primary',use_container_width=True): st.switch_page(st.session_state.pages[1])
     if b.button('Explorar oportunidades',use_container_width=True): st.switch_page(st.session_state.pages[2])
@@ -47,24 +47,34 @@ def analyze():
     step=st.session_state.step
     st.caption(f'Paso {step} de 4 · Entrada / Revisión / Predicción / Resultados')
     if step==1:
-        method=st.radio('Origen',['Dominio','Manual','Documentos'],horizontal=True)
-        raw={}
+        previous=st.session_state.pop('back_draft', {})
+        methods=['Dominio','Manual','Documentos']
+        method=st.radio('Origen',methods,index=methods.index(previous.get('origen','Dominio')),horizontal=True,key='source')
+        raw=previous
+        source=method
         if method=='Documentos':
             f=st.file_uploader('CSV, XLSX o PDF de una empresa',type=['csv','xlsx','pdf'])
             if f:
+                source=f.file_id
                 try:
                     if f.name.lower().endswith('.pdf'):
                         from pypdf import PdfReader
                         st.text_area('Texto extraído (revisión manual)', '\n'.join(p.extract_text() or '' for p in PdfReader(f).pages)[:15000],height=160)
                     else:
                         df=pd.read_csv(f) if f.name.lower().endswith('.csv') else pd.read_excel(f)
-                        st.dataframe(df.head(10)); raw=df.iloc[st.number_input('Fila a analizar',0,len(df)-1,0)].dropna().to_dict()
+                        st.dataframe(df.head(10))
+                        row=st.number_input('Fila a analizar',0,len(df)-1,0,key=f.file_id)
+                        source=f'{source}_{row}'
+                        raw=df.iloc[row].dropna().to_dict()
+                        count=raw.get('num_empleados')
+                        if isinstance(count,float) and count.is_integer():
+                            raw['num_empleados']=int(count)
                 except Exception as e: st.error(f'No se pudo leer el documento: {e}')
-        domain=st.text_input('Dominio',str(raw.get('dominio','')))
-        name=st.text_input('Nombre',str(raw.get('nombre','')))
-        sector=choice('Sector',SECTORS,str(raw.get('sector','')),True,'input_sector'); st.caption('Sectores provisionales hasta incorporar el catálogo exacto del dataset.')
-        region=choice('Comunidad autónoma o ciudad autónoma',REGIONS,str(raw.get('ccaa','')),key='input_region')
-        employees=st.text_input('Empleados (vacío = desconocido)',str(raw.get('num_empleados','')))
+        domain=st.text_input('Dominio',str(raw.get('dominio','')),key=source+'_dominio')
+        name=st.text_input('Nombre',str(raw.get('nombre','')),key=source+'_nombre')
+        sector=choice('Sector',SECTORS,str(raw.get('sector','')),True,source+'_sector'); st.caption('Sectores provisionales hasta incorporar el catálogo exacto del dataset.')
+        region=choice('Comunidad autónoma o ciudad autónoma',REGIONS,str(raw.get('ccaa','')),key=source+'_region')
+        employees=st.text_input('Empleados (vacío = desconocido)',str(raw.get('num_empleados','')),key=source+'_num_empleados')
         if st.button('Revisar datos',type='primary'):
             if not domain.strip(): st.error('Introduce un dominio.'); return
             st.session_state.draft=dict(dominio=domain.strip().lower(),nombre=name,sector=sector,ccaa=region,num_empleados=employees,origen=method)
@@ -78,6 +88,7 @@ def analyze():
         if st.button('Confirmar revisión',type='primary'):
             if not d['dominio'].strip(): st.error('Dominio obligatorio'); return
             if d['num_empleados'] and (not d['num_empleados'].isdigit() or int(d['num_empleados'])<=0): st.error('Plantilla: entero positivo o vacío'); return
+            d['dominio']=d['dominio'].strip().lower()
             st.session_state.step=3; st.rerun()
     elif step==3:
         st.write('Se generará un escenario ilustrativo determinista a partir del dominio. No utiliza los campos como predictores reales.')
@@ -85,6 +96,8 @@ def analyze():
             d=st.session_state.draft; st.session_state.result=d|demo(d['dominio']); st.session_state.step=4; st.rerun()
     else: result(st.session_state.result)
     if step>1 and st.button('Volver / nuevo análisis'):
+        if step==2:
+            st.session_state.back_draft=st.session_state.draft.copy()
         st.session_state.step=1 if step==4 else step-1; st.rerun()
 def result(d):
     st.header(d.get('nombre') or d['dominio']); st.caption('Escenario ficticio · no es probabilidad de compra')
@@ -98,14 +111,23 @@ def result(d):
         with st.expander('Justificación y cualificación'):
             st.write('**Por qué explorarlo:** '+['El correo es una puerta de entrada habitual para amenazas.','Conviene saber si podrían recuperar sus datos de Microsoft 365.','La formación ayuda a prevenir errores y engaños.','Proteger el dominio ayuda a reducir la suplantación.'][i]); st.write('**Pregunta para el cliente:** '+QUESTIONS[i][0]); st.write('**Argumento de venta:** '+QUESTIONS[i][1]); st.caption('Sugerencia basada en un escenario ficticio, no en una necesidad comprobada.')
     if st.button('Guardar empresa'):
-        st.session_state.crm.setdefault(d['dominio'],dict(d,notas='',lista='',favorito=False,estado='Por contactar')); st.success('Guardada en esta sesión')
+        if d['dominio'] in st.session_state.crm:
+            st.info('Esta empresa ya está en Mi espacio. Se conserva su ficha.')
+        else:
+            st.session_state.crm[d['dominio']]=dict(d,notas='',lista='',favorito=False,estado='Por contactar')
+            st.success('Guardada en Mi espacio durante esta sesión.')
     st.download_button('Exportar ficha CSV',pd.DataFrame([d]).to_csv(index=False),'ficha_demo.csv')
 def leads():
     heading('03 / OPORTUNIDADES','Explorar leads','Encuentra empresas y decide con qué producto iniciar la conversación.')
     if st.session_state.mode!='Demostración': st.info('Sin catálogo real integrado.'); return
     df=sample(); a,b=st.columns(2); sectors=a.multiselect('Sector',SECTORS); regions=b.multiselect('Comunidad',REGIONS); minimum=st.slider('Puntuación mínima',0,100,0)
     df=df[df.y_lead_score>=minimum]; df=df[df.sector.isin(sectors)] if sectors else df; df=df[df.ccaa.isin(regions)] if regions else df
-    df=df.sort_values('y_lead_score',ascending=False); st.dataframe(df[['nombre','sector','ccaa','num_empleados','y_lead_score']].rename(columns={'nombre':'Empresa','sector':'Sector','ccaa':'Territorio','num_empleados':'Empleados','y_lead_score':'Puntuación global'}),hide_index=True); st.download_button('Exportar ranking',df.to_csv(index=False),'ranking_demo.csv')
+    df=df.sort_values('y_lead_score',ascending=False)
+    st.caption(f'{len(df)} de 76 empresas de demostración')
+    labels=dict(zip(KEYS,['Compatibilidad']+PRODUCTS))
+    labels.update(nombre='Empresa',dominio='Dominio',sector='Sector',ccaa='Territorio',num_empleados='Empleados',y_lead_score='Puntuación global')
+    st.dataframe(df[['nombre','y_lead_score','sector','ccaa','num_empleados','dominio',*KEYS]].rename(columns=labels),hide_index=True)
+    st.download_button('Exportar ranking',df.to_csv(index=False),'ranking_demo.csv')
     if len(df):
         d=df.loc[df.dominio==st.selectbox('Seleccionar empresa',df.dominio)].iloc[0].to_dict(); result(d)
 def market():
@@ -120,6 +142,7 @@ def market():
     st.dataframe(g,hide_index=True); st.caption('76 empresas ficticias distribuidas artificialmente entre 17 comunidades y 2 ciudades autónomas. Sin datos se muestra vacío, no cero. Mapa ilustrativo de puntos regionales, no tamaño real de mercado.')
 def models():
     heading('05 / CONFIANZA','Cómo funciona','Entiende las puntuaciones y utilízalas para preparar mejores conversaciones.')
+    st.caption('Segmento de referencia del estudio · 250–300 empleados · 4 familias de producto')
     st.subheader('¿Qué me dice una puntuación?'); st.write('Es una orientación de 0 a 100 para ordenar oportunidades. No indica la probabilidad de compra ni confirma que falte una solución. Una puntuación alta invita a preguntar; una baja no descarta al cliente.')
     for title,desc in zip(['Compatibilidad tecnológica']+PRODUCTS,['Posible encaje tecnológico; Microsoft no confirma Windows.','Protección del correo frente a amenazas.','Recuperación de información de Microsoft 365.','Formación de empleados en ciberseguridad.','Protección del dominio frente a suplantación.']):
         with st.container(border=True): st.markdown('**'+title+'**'); st.write(desc)
@@ -133,9 +156,10 @@ def workspace():
     crm=st.session_state.crm
     if not crm: st.info('Guarda una empresa desde su ficha.'); return
     states=['Por contactar','Contactada','Cualificación','Cerrada']
-    for col,state in zip(st.columns(4),states): col.metric(state,sum(d['estado']==state for d in crm.values()))
+    counters=st.container()
     for k,d in list(crm.items()):
         with st.expander(f"{d.get('nombre') or k} · {d['y_lead_score']}/100"):
             d['favorito']=st.checkbox('Favorito',d['favorito'],key=k+'fav'); d['notas']=st.text_area('Notas',d['notas'],key=k+'notes'); d['lista']=st.text_input('Lista',d['lista'],key=k+'list'); states=['Por contactar','Contactada','Cualificación','Cerrada']; d['estado']=st.selectbox('Estado',states,index=states.index(d['estado']),key=k+'state')
             if st.button('Eliminar',key=k+'del'): del crm[k]; st.rerun()
+    for col,state in zip(counters.columns(4),states): col.metric(state,sum(d['estado']==state for d in crm.values()))
     st.dataframe(pd.DataFrame(crm.values())[['dominio','estado','favorito','lista']],hide_index=True); st.download_button('Exportar CRM',pd.DataFrame(crm.values()).to_csv(index=False),'crm_demo.csv'); st.caption('Campañas: ampliación futura.')
