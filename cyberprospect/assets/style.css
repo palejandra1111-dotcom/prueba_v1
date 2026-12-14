@@ -1,0 +1,4 @@
+.hero {padding: 2rem 0 1.5rem; border-bottom: 1px solid #294655; margin-bottom: 1.5rem;}
+.hero h1 {font-size: clamp(2.8rem,7vw,5rem); letter-spacing:-.06em; margin:0; color:#CADD37;}
+.hero small {letter-spacing:.14em;color:#AABCC8;}
+[data-testid="stMetric"] {background:#183140;padding:1rem;border-radius:10px;}
